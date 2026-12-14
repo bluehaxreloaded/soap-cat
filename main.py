@@ -66,12 +66,6 @@ def can_run():
     return commands.check(uhhhhhhh)
 
 
-@bot.slash_command(description="replaced by soap-queue")
-@can_run()
-async def doasoap(ctx: discord.ApplicationContext):
-    await ctx.respond(ephemeral=True, content="Please use the Soap Queue instead!\nTrying to redo a SOAP? Use `/performsoap`!")
-
-
 @bot.slash_command(description="does a soap")
 @can_run()
 @commands.cooldown(1, 5, commands.BucketType.channel)
