@@ -1155,4 +1155,18 @@ async def on_application_command_error(
 
 bot.load_extension("soupman")
 
+# Commands turned off without deleting their code. Turn off more without a code change with
+# DISABLED_COMMANDS=name1,name2 in .env, and take a name out of both to turn it back on.
+DISABLED_COMMANDS = {
+    "uploaddonortodb",  # moved to maidy as /uploaddonor
+}
+DISABLED_COMMANDS |= {name.strip() for name in os.getenv("DISABLED_COMMANDS", "").split(",") if name.strip()}
+for name in DISABLED_COMMANDS:
+    # Commands aren't registered with Discord until the bot starts, so look in the ones waiting to be
+    command = discord.utils.get(bot.pending_application_commands, name=name)
+    if command is None:
+        print(f"DISABLED_COMMANDS: there's no command named {name}")
+    else:
+        bot.remove_application_command(command)
+
 bot.run(os.getenv("DISCORD_TOKEN"))
