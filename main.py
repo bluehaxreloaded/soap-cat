@@ -1159,6 +1159,11 @@ bot.load_extension("soupman")
 # DISABLED_COMMANDS=name1,name2 in .env, and take a name out of both to turn it back on.
 DISABLED_COMMANDS = {
     "uploaddonortodb",  # moved to maidy as /uploaddonor
+    "soapcheck",  # moved to maidy, same name
+    "donorinfo",  # these four moved to maidy as /donor
+    "renamedonor",
+    "disabledonor",
+    "enabledonor",
 }
 DISABLED_COMMANDS |= {name.strip() for name in os.getenv("DISABLED_COMMANDS", "").split(",") if name.strip()}
 for name in DISABLED_COMMANDS:
