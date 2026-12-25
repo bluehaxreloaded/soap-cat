@@ -30,6 +30,7 @@ from discord.ext import commands
 from cleaninty.ctr.simpledevice import SimpleCtrDevice
 from cleaninty.ctr.soap.manager import CtrSoapManager
 from cleaninty.ctr.soap import helpers
+from permissions import is_soaper
 from pyctr.type.exefs import ExeFSReader
 from io import BytesIO, StringIO
 import os
@@ -38,6 +39,9 @@ import os
 class soupman(commands.Cog):
     def __init__(self, bot: discord.Bot):
         self.bot = bot
+
+    async def cog_check(self, ctx: discord.ApplicationContext) -> bool:
+        return await is_soaper(ctx)  # every command in here is for Soapers only
 
     @discord.slash_command(description="Generate a consoles soap key (soupman)")
     @discord.option(

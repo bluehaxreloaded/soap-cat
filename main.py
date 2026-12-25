@@ -23,6 +23,7 @@ from cleaninty.nintendowifi.soapenvelopebase import SoapCodeError
 from io import BytesIO, StringIO
 from pyctr.type.exefs import ExeFSReader
 from pathlib import Path
+from permissions import can_run
 from urllib.parse import urlparse
 
 
@@ -50,20 +51,6 @@ SERIAL_RE = re.compile(r"\b([A-Z]{2,3}\d{8,9})\b")
 # Where maidy stores helpees' essential.exefs files, one per soap channel (same server and user as maidy)
 ESSENTIALS_DIR = Path(os.getenv("ESSENTIALS_DIR") or "~/essentials").expanduser()
 MAX_ESSENTIAL_SIZE = 0x4000
-
-
-def can_run():
-    async def uhhhhhhh(interaction: discord.Interaction) -> bool:
-        for id in [1345177409154191414, 1316931678509334548]:  # Soaper in Bluehax, Reloaded, void in Voids
-            try:
-                if interaction.user.roles[-1] >= interaction.guild.get_role(id):
-                    return True
-            except TypeError:
-                pass
-            else:
-                raise commands.MissingRole(id)
-
-    return commands.check(uhhhhhhh)
 
 
 @bot.slash_command(description="does a soap")
