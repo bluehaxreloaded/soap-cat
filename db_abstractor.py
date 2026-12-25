@@ -101,6 +101,17 @@ class the_db:
         )
         self.connection.commit()
 
+    def mark_donor_broken(self, name: str) -> bool:
+        """Take a donor whose transfer failed out of the pool, unless someone changed it since. Returns if it was."""
+        try:
+            self.cursor.execute(
+                "UPDATE donors SET status = 3 WHERE name = %s AND status = 5", (name,)
+            )
+            self.connection.commit()
+            return self.cursor.rowcount > 0
+        finally:
+            self.connection.close()
+
     def record_soap_details(self, channel_id, soaper_id, donor) -> None:
         """Save the donor and Soaper a soap used on maidy's row for the channel, so maidy records them with the SOAP.
         Does nothing until maidy has created the channels table."""

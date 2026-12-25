@@ -482,9 +482,20 @@ async def perform_soap(
             await send_soap_status(
                 maidy, channel_id, "PROGRESS", "SYSTEM_TRANSFER_ATTEMPT"
             )
-            soap_json, donor_json_name, resultStr = await asyncio.to_thread(
-                cleaninty.do_transfer_with_donor, soap_json, resultStr
-            )
+            try:
+                soap_json, donor_json_name, resultStr = await asyncio.to_thread(
+                    cleaninty.do_transfer_with_donor, soap_json, resultStr
+                )
+            except Exception as e:
+                if donor := getattr(e, "broken_donor", None):
+                    try:
+                        await log(
+                            f"soap for {who} failed during the system transfer, so donor `{donor}` is now marked"
+                            + " broken. check it with maidy's /donor, and enable it there to use it again"
+                        )
+                    except discord.HTTPException:
+                        pass  # the error itself still has to be reported
+                raise
             await send_soap_status(
                 maidy, channel_id, "PROGRESS", "SYSTEM_TRANSFER_SUCCESS"
             )

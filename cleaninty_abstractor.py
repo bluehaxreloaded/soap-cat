@@ -131,10 +131,31 @@ class cleaninty_abstractor:
         self, source_json: str, resultStr: str
     ) -> tuple[str, str, str]:
         myDB = the_db()
-        source_json_object = json.loads(source_json)
         donor_json_name, donor_json = myDB.get_donor_json_ready_for_transfer()
 
         myDB.set_donor_status(donor_json_name, 5)
+
+        try:
+            source_json, resultStr = self._transfer_to_donor(
+                myDB, donor_json_name, donor_json, source_json, resultStr
+            )
+            myDB.set_donor_status(donor_json_name, 0)
+        except Exception as e:
+            # The donor may be changed partway, or be why it failed, so keep it out of the pool until someone
+            # checks it instead of leaving it in use forever
+            try:
+                if the_db().mark_donor_broken(donor_json_name):
+                    e.broken_donor = donor_json_name  # for the log
+            except Exception as db_error:
+                print(f"could not mark donor {donor_json_name} broken: {db_error!r}")
+            raise
+
+        return source_json, donor_json_name, resultStr
+
+    def _transfer_to_donor(
+        self, myDB: the_db, donor_json_name: str, donor_json: str, source_json: str, resultStr: str
+    ) -> tuple[str, str]:
+        source_json_object = json.loads(source_json)
 
         dev = SimpleCtrDevice(json_string=donor_json)
         soapMan = CtrSoapManager(dev, False)
@@ -159,9 +180,7 @@ class cleaninty_abstractor:
         myDB.update_donor(donor_json_name, donor_json)
         self.refresh_donor_lt_time(donor_json_name)
 
-        myDB.set_donor_status(donor_json_name, 0)
-
-        return source_json, donor_json_name, resultStr
+        return source_json, resultStr
 
     def refresh_donor_lt_time(self, name: str) -> None:
         myDB = the_db()
