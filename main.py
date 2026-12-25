@@ -93,7 +93,7 @@ MAX_ESSENTIAL_SIZE = 0x4000
     "force",
     str,
     required=False,
-    description="lottery: never use a donor. normal: always system transfer, without checking for a lottery",
+    description="skip the lottery check. lottery: just delete the eShop account. normal: always system transfer",
     choices=["lottery", "normal"],
     default=None,
 )
@@ -387,8 +387,8 @@ async def perform_soap(
     force: str | None = None,
 ):
     """The soap itself, shared by /performsoap and SOAP_REQUEST. respond sends content/file back to whoever asked.
-    force is "lottery" to stop instead of using a donor, "normal" to do a system transfer without checking if
-    it's needed, or None to do whichever the console needs."""
+    force skips the lottery check: "lottery" just deletes the eShop account, "normal" always does a system transfer.
+    None does whichever the console needs."""
     resultStr = str("")
     donor_json_name = None
 
@@ -467,6 +467,9 @@ async def perform_soap(
                 return
             resultStr += "skipping the lottery check, doing system transfer...\n"
             lottery = False
+        elif force == "lottery":
+            resultStr += "skipping the lottery check, deleting eShop account...\n"
+            lottery = True
         else:
             if json.loads(soap_json)["region"] == "USA":
                 source_region_change = "JPN"
@@ -493,6 +496,7 @@ async def perform_soap(
                 await send_soap_status(
                     maidy, channel_id, "PROGRESS", "ESHOP_REGION_CHANGE_SUCCESS"
                 )
+                resultStr += "sticky titles aren't sticking or don't exist (you won the soap lottery), deleting eShop account...\n"
                 lottery = True
             except SoapCodeError as err:
                 if err.soaperrorcode != 602:
@@ -500,16 +504,6 @@ async def perform_soap(
                         f"soap for {who} failed due to non-602 soap error code (wtf)"
                     )
                     raise err
-
-                if force == "lottery":
-                    resultStr += (
-                        "sticky titles are sticking, so this console needs a system transfer and can't be a lottery\n"
-                        + "nothing has been done to any donors or the soapee"
-                    )
-                    await respond(content=resultStr)
-                    await log(f"forced lottery soap for {who} stopped, the console needs a system transfer")
-                    await send_soap_status(maidy, channel_id, "ERROR", "NEEDS_SYSTEM_TRANSFER")
-                    return
 
                 resultStr += "sticky titles are sticking, doing system transfer...\n"
                 lottery = False
@@ -542,12 +536,23 @@ async def perform_soap(
             soap_json = cleaninty.clean_json(soap_json)
 
         else:
-            resultStr += "sticky titles aren't sticking or don't exist (you won the soap lottery), deleting eShop account...\n"
-            soap_json, resultStr = await asyncio.to_thread(
-                cleaninty.delete_eshop_account,
-                json_string=soap_json,
-                result_string=resultStr,
-            )
+            try:
+                soap_json, resultStr = await asyncio.to_thread(
+                    cleaninty.delete_eshop_account,
+                    json_string=soap_json,
+                    result_string=resultStr,
+                )
+            except SoapCodeError as err:
+                if force != "lottery" or err.soaperrorcode != 602:
+                    raise
+                resultStr += (
+                    "nintendo won't delete the eShop account because sticky titles are sticking, "
+                    + "so this console needs a system transfer\nno donor was used and the account is still there"
+                )
+                await respond(content=resultStr)
+                await log(f"forced lottery soap for {who} stopped, the console needs a system transfer")
+                await send_soap_status(maidy, channel_id, "ERROR", "NEEDS_SYSTEM_TRANSFER")
+                return
             await send_soap_status(
                 maidy, channel_id, "PROGRESS", "ESHOP_DELETE_SUCCESS"
             )
