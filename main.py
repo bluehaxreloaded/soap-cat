@@ -1164,6 +1164,8 @@ DISABLED_COMMANDS = {
     "renamedonor",
     "disabledonor",
     "enabledonor",
+    "checkreg",  # these two moved to maidy as /checkconsole, same names still work
+    "checkserial",
 }
 DISABLED_COMMANDS |= {name.strip() for name in os.getenv("DISABLED_COMMANDS", "").split(",") if name.strip()}
 for name in DISABLED_COMMANDS:
