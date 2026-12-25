@@ -34,6 +34,7 @@ log_channel = None
 load_dotenv()
 soap_lock = asyncio.Lock()
 soaping_channels: set[int] = set()  # soap channel ids with a /performsoap or SOAP_REQUEST running
+TRANSFER_WAIT = 7 * 24 * 60 * 60  # seconds between a console's system transfers
 SOAP_REQUEST_COOLDOWN = 15  # seconds before a request for the same essential is accepted again
 recent_essentials: dict[str, float] = {}  # essential hash -> when a request for it last came in
 
@@ -88,6 +89,14 @@ MAX_ESSENTIAL_SIZE = 0x4000
     description="involve maidy in the soap things, defaults to true",
     default=True,
 )
+@discord.option(
+    "force",
+    str,
+    required=False,
+    description="lottery: never use a donor. normal: always system transfer, without checking for a lottery",
+    choices=["lottery", "normal"],
+    default=None,
+)
 async def performsoap(
     ctx: discord.ApplicationContext,
     serial: str,
@@ -95,6 +104,7 @@ async def performsoap(
     essential_exefs_link: str,
     console_json: discord.Attachment,
     maidy: bool,
+    force: str | None,
 ):
     try:
         await ctx.defer(ephemeral=True)
@@ -116,7 +126,7 @@ async def performsoap(
     soaping_channels.add(channel_id)
     try:
         await run_performsoap(
-            ctx, serial, essential_exefs, essential_exefs_link, console_json, maidy
+            ctx, serial, essential_exefs, essential_exefs_link, console_json, maidy, force
         )
     finally:
         soaping_channels.discard(channel_id)
@@ -129,6 +139,7 @@ async def run_performsoap(
     essential_exefs_link: str,
     console_json: discord.Attachment,
     maidy: bool,
+    force: str | None,
 ):
     # Leaving the serial or file out means using what maidy has for the channel
     with_maidy = serial is None or (
@@ -138,6 +149,7 @@ async def run_performsoap(
         f"doing soap for {ctx.author.global_name} ({ctx.author.id}) in {ctx.interaction.channel.jump_url}"
         + f" ({ctx.interaction.channel.name})"
         + (" with maidy credentials" if with_maidy else "")
+        + (f", forced {force}" if force else "")
     )
 
     # Extract channel and user_id
@@ -253,6 +265,7 @@ async def run_performsoap(
         soap_name=soap_name,
         serial=serial,
         maidy=maidy,
+        force=force,
     )
 
 
@@ -371,8 +384,11 @@ async def perform_soap(
     serial: str,
     maidy: bool,
     soaper_id: int | None = None,
+    force: str | None = None,
 ):
-    """The soap itself, shared by /performsoap and SOAP_REQUEST. respond sends content/file back to whoever asked."""
+    """The soap itself, shared by /performsoap and SOAP_REQUEST. respond sends content/file back to whoever asked.
+    force is "lottery" to stop instead of using a donor, "normal" to do a system transfer without checking if
+    it's needed, or None to do whichever the console needs."""
     resultStr = str("")
     donor_json_name = None
 
@@ -432,40 +448,73 @@ async def perform_soap(
         soap_json = dev.serialize_json()
         await send_soap_status(maidy, channel_id, "PROGRESS", "CLEANINTY_INIT_SUCCESS")
 
-        if json.loads(soap_json)["region"] == "USA":
-            source_region_change = "JPN"
-            source_country_change = "JP"
-            source_language_change = "ja"
-        else:
-            source_region_change = "USA"
-            source_country_change = "US"
-            source_language_change = "en"
-
-        resultStr += "Attempting eShopRegionChange on source...\n"
-        await send_soap_status(
-            maidy, channel_id, "PROGRESS", "ESHOP_REGION_CHANGE_ATTEMPT"
-        )
-        try:
-            soap_json, resultStr = await asyncio.to_thread(
-                cleaninty.eshop_region_change,
-                json_string=soap_json,
-                region=source_region_change,
-                country=source_country_change,
-                language=source_language_change,
-                result_string=resultStr,
-            )
-            await send_soap_status(
-                maidy, channel_id, "PROGRESS", "ESHOP_REGION_CHANGE_SUCCESS"
-            )
-        except SoapCodeError as err:
-            if err.soaperrorcode != 602:
-                await log(
-                    f"soap for {who} failed due to non-602 soap error code (wtf)"
+        if force == "normal":
+            # Nintendo refuses a transfer this soon after the last one, which would get a working donor marked broken
+            try:
+                last_moved = await asyncio.to_thread(cleaninty.get_last_moved_time, soap_json)
+            except Exception as e:
+                print(f"could not check the last transfer of {who}'s console: {e!r}")
+                last_moved = None
+                resultStr += "couldn't check when the console last did a system transfer\n"
+            if last_moved and last_moved + TRANSFER_WAIT > time.time():
+                resultStr += (
+                    f"this console did a system transfer <t:{int(last_moved)}:R>, so it can't do another until "
+                    + f"<t:{int(last_moved + TRANSFER_WAIT)}:f>\nnothing has been done to any donors or the soapee"
                 )
-                raise err
-
-            resultStr += "sticky titles are sticking, doing system transfer...\n"
+                await respond(content=resultStr)
+                await log(f"forced normal soap for {who} stopped, the console is still in its 7 day wait")
+                await send_soap_status(maidy, channel_id, "ERROR", "TRANSFER_TOO_SOON")
+                return
+            resultStr += "skipping the lottery check, doing system transfer...\n"
             lottery = False
+        else:
+            if json.loads(soap_json)["region"] == "USA":
+                source_region_change = "JPN"
+                source_country_change = "JP"
+                source_language_change = "ja"
+            else:
+                source_region_change = "USA"
+                source_country_change = "US"
+                source_language_change = "en"
+
+            resultStr += "Attempting eShopRegionChange on source...\n"
+            await send_soap_status(
+                maidy, channel_id, "PROGRESS", "ESHOP_REGION_CHANGE_ATTEMPT"
+            )
+            try:
+                soap_json, resultStr = await asyncio.to_thread(
+                    cleaninty.eshop_region_change,
+                    json_string=soap_json,
+                    region=source_region_change,
+                    country=source_country_change,
+                    language=source_language_change,
+                    result_string=resultStr,
+                )
+                await send_soap_status(
+                    maidy, channel_id, "PROGRESS", "ESHOP_REGION_CHANGE_SUCCESS"
+                )
+                lottery = True
+            except SoapCodeError as err:
+                if err.soaperrorcode != 602:
+                    await log(
+                        f"soap for {who} failed due to non-602 soap error code (wtf)"
+                    )
+                    raise err
+
+                if force == "lottery":
+                    resultStr += (
+                        "sticky titles are sticking, so this console needs a system transfer and can't be a lottery\n"
+                        + "nothing has been done to any donors or the soapee"
+                    )
+                    await respond(content=resultStr)
+                    await log(f"forced lottery soap for {who} stopped, the console needs a system transfer")
+                    await send_soap_status(maidy, channel_id, "ERROR", "NEEDS_SYSTEM_TRANSFER")
+                    return
+
+                resultStr += "sticky titles are sticking, doing system transfer...\n"
+                lottery = False
+
+        if not lottery:
             await send_soap_status(
                 maidy, channel_id, "PROGRESS", "SYSTEM_TRANSFER_ATTEMPT"
             )
@@ -494,7 +543,6 @@ async def perform_soap(
 
         else:
             resultStr += "sticky titles aren't sticking or don't exist (you won the soap lottery), deleting eShop account...\n"
-            lottery = True
             soap_json, resultStr = await asyncio.to_thread(
                 cleaninty.delete_eshop_account,
                 json_string=soap_json,
